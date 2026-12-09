@@ -714,7 +714,7 @@ pub fn shoot(attacker_ships: & [Ship], defender_ships: & [Ship], statistics: &mu
     let total_ships=defender_ships.len();
     let mut killed_ships=0usize;
 	for attacker in attacker_ships.iter() {
-		shoot_once(attacker, &ship_a_infos[attacker.info as usize], defender_ships, ship_b_infos, statistics, &mut rng, &mut shipshields,total_ships,&mut killed_ships);
+		shoot_once(attacker, &ship_a_infos[attacker.info as usize],ship_a_infos[attacker.info as usize].attack, defender_ships, ship_b_infos, statistics, &mut rng, &mut shipshields,total_ships,&mut killed_ships,true);
 	}
 }
 
@@ -750,7 +750,7 @@ macro_rules! add_stat {
     }};
 }
 
-pub fn shoot_once<'a, R: rand::Rng + ?Sized>(_attacker: & Ship,attacker_info: &ShipInfo, defender_ships: &'a [Ship], defender_infos: &Vec<ShipInfo>, _statistics: &mut Statistics, rng: &mut R, _shipshields: &mut Vec<&'a Ship>,_total_ships:usize,_killed_ships: &mut usize){
+pub fn shoot_once<'a, R: rand::Rng + ?Sized>(_attacker: & Ship,attacker_info: &ShipInfo,shipattack: f32, defender_ships: &'a [Ship], defender_infos: &Vec<ShipInfo>, _statistics: &mut Statistics, rng: &mut R, _shipshields: &mut Vec<&'a Ship>,_total_ships:usize,_killed_ships: &mut usize,do_rf:bool){
 	#[cfg(feature = "stun")]
     if get_flag_self(_attacker, SELF_FLAG_STUNNED){ //is stunned
         unset_flag_self(_attacker, SELF_FLAG_STUNNED);
@@ -762,53 +762,55 @@ pub fn shoot_once<'a, R: rand::Rng + ?Sized>(_attacker: & Ship,attacker_info: &S
     #[cfg(not(feature = "bigshield"))]
     let target: &Ship = defender_ships.choose(rng).unwrap();
     let target_info = &defender_infos[target.info as usize];
-    
+    let attacker_info = attacker_info;
     let attacker_player_id=attacker_info.player_id;
     let target_player_id=target_info.player_id;
     let attacker_ship_id=attacker_info.ship_id;
     let target_ship_id=target_info.ship_id;
+    let mut target_shield=target.shield.get();
+    let mut target_hull =target.hull.get();
+
 
 	// Check if attack is higher than target's shield_bounce
-	if attacker_info.attack > target_info.shield_bounce || target.shield.get() == 0.0 {
+	if shipattack > target_info.shield_bounce || target_shield == 0.0 {
 		// Penetration: attack minus shield
-		if target.hull.get() == 0.0 {
-            add_stat!(_statistics,damage_dead,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,attacker_info.attack as f64);
+		if target_hull == 0.0 {
+            add_stat!(_statistics,damage_dead,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,shipattack as f64);
         }else{
-            if target.shield.get() == 0.0 {
-                let damage_done = attacker_info.attack.min( target.hull.get());
-                let overflow = attacker_info.attack - damage_done;
+            if target_shield == 0.0 {
+                let damage_done = shipattack.min( target_hull);
+                let overflow = shipattack - damage_done;
                 if overflow>0.0{
                     add_stat!(_statistics,damage_dead,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,overflow as f64);
                 }
-                //_statistics.damage_done[attacker_info.player_id][target_info.player_id][attacker_info.ship_id][target_info.ship_id] += damage_done as f64;
                 add_stat!(_statistics,damage_done,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,damage_done as f64);
-                target.hull.set(target.hull.get() - damage_done);
+                target_hull -= damage_done;
                 // check for stun!
                     #[cfg(feature = "stun")]
-                    do_stun(target, target_info, _statistics, attacker_info, rng, &attacker_info.attack);
+                    do_stun(target, target_info, _statistics, attacker_info, rng, &shipattack);
 
             }else{
-                let penetration = attacker_info.attack-target.shield.get();
+                let penetration = shipattack-target_shield;
                 if penetration >0.0 {
                     // Apply damage to hull
-                    let damage_done = penetration.min(target.hull.get());
+                    let damage_done = penetration.min(target_hull);
                     let overflow = penetration - damage_done;
                     if overflow>0.0{
                         add_stat!(_statistics,damage_dead,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,overflow as f64);
                     }
                     add_stat!(_statistics,damage_done,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,damage_done as f64);
                     add_stat!(_statistics,shield_hit,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,target.shield.get() as f64);
-                    target.shield.set(0.0);
-                    target.hull.set(target.hull.get()-damage_done);
+                    target_shield = 0.0;
+                    target_hull -= damage_done;
                     // check for stun!
                     #[cfg(feature = "stun")]
-                    do_stun(target, target_info, _statistics, attacker_info, rng, &attacker_info.attack);
+                    do_stun(target, target_info, _statistics, attacker_info, rng, &shipattack);
                 }else{
-                    add_stat!(_statistics,shield_hit,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,attacker_info.attack as f64);
-                    target.shield.set(target.shield.get() - attacker_info.attack);
+                    add_stat!(_statistics,shield_hit,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,shipattack as f64);
+                    target_shield -= shipattack;
                 }
             }
-            if target.hull.get() == 0.0 {
+            if target_hull == 0.0 {
                 add_stat!(_statistics,ship_destroyed,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,1);
                    #[cfg(feature = "rfcancel")]
                     {
@@ -817,12 +819,10 @@ pub fn shoot_once<'a, R: rand::Rng + ?Sized>(_attacker: & Ship,attacker_info: &S
 
             }
             #[cfg(feature = "explode")]
-			if target.hull.get() < target_info.explode_trigger && target.hull.get() > 0.0 {
+			if target_hull < target_info.explode_trigger && target_hull > 0.0 {
 				if rng.random::<f32>() > target.hull.get() / target_info.hull_max {
-                    //_statistics.explosion_damage_done[attacker_info.player_id][target_info.player_id][attacker_info.ship_id][target_info.ship_id] += target.hull.get() as f64;
                     add_stat!(_statistics,explosion_damage_done,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,target.hull.get() as f64);
-                    target.hull.set( 0.0);
-                    //_statistics.explosion_triggered[attacker_info.player_id][target_info.player_id][attacker_info.ship_id][target_info.ship_id] += 1;
+                    target_hull = 0.0;
                     add_stat!(_statistics,explosion_triggered,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,1);
                    #[cfg(feature = "rfcancel")]
                     {
@@ -834,29 +834,30 @@ pub fn shoot_once<'a, R: rand::Rng + ?Sized>(_attacker: & Ship,attacker_info: &S
         }
 
 	} else {
-		//_statistics.shield_bounced[attacker_info.player_id][target_info.player_id][attacker_info.ship_id][target_info.ship_id] += attacker_info.attack as f64;
-        add_stat!(_statistics,shield_bounced,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,attacker_info.attack as f64);
+        add_stat!(_statistics,shield_bounced,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,shipattack as f64);
 	}
 
+    // reset the values
+    target.shield.set(target_shield);
+    target.hull.set(target_hull);
 
     #[cfg(feature = "shrapnel")]
-    if attacker_info.shrapnelamt > 0 {
+    if attacker_info.shrapnelamt > 0  && do_rf{
         for _ in 0..attacker_info.shrapnelamt {
-            shoot_once_with_settings(attacker_info, defender_ships, defender_infos, _statistics, rng,  _shipshields, attacker_info.shrapnelfactor*attacker_info.attack,_total_ships,_killed_ships);
+            shoot_once(_attacker,attacker_info,attacker_info.shrapnelfactor*shipattack, defender_ships, defender_infos, _statistics, rng,  _shipshields,_total_ships,_killed_ships,false);
         }
     }
     #[cfg(feature = "escape")]
     escape_check(target, target_info, _statistics, attacker_info, rng);
 
     	// Rapidfire: continue the loop instead of recursing.
-	if attacker_info.rapidfire[target_info.ship_id] > 0.0
+	if attacker_info.rapidfire[target_info.ship_id] > 0.0 && do_rf
 		&& rng.random::<f32>() < attacker_info.rapidfire[target_info.ship_id] {
         #[cfg(feature = "rfcancel")]
         if *_killed_ships == _total_ships {
             _statistics.rf_stopped[attacker_info.player_id][attacker_info.ship_id] += 1;
             break
         }
-		//_statistics.rapid_fire_done[attacker_info.player_id][target_info.player_id][attacker_info.ship_id][target_info.ship_id] += 1;
         add_stat!(_statistics,rapid_fire_done,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,1);
 		continue;
 	}
@@ -876,87 +877,6 @@ fn escape_check<'a, R: rand::Rng + ?Sized>(target: &Ship, target_info: &ShipInfo
     }
 }
 
-
-
-
-pub fn shoot_once_with_settings<'a, R: rand::Rng + ?Sized>(attacker_info: &ShipInfo, 
-    defender_ships: &'a [Ship], defender_infos: &Vec<ShipInfo>, _statistics: &mut Statistics, 
-    rng: &mut R, _shipshields: &mut Vec<&'a Ship>,shipattack: f32,_total_ships:usize,_killed_ships: &mut usize) {
-
-    #[cfg(feature = "bigshield")]
-    let target: &Ship = pick_random_ship( _shipshields, defender_ships, rng).unwrap();
-    #[cfg(not(feature = "bigshield"))]
-    let target: &Ship = defender_ships.choose(rng).unwrap();
-
-    let target_info = &defender_infos[target.info as usize];
-	// Check if attack is higher than target's shield_bounce
-	if shipattack > target_info.shield_bounce || target.shield.get() == 0.0 {
-		// Penetration: attack minus shield
-		if target.hull.get() == 0.0 {
-            add_stat!(_statistics,damage_dead,attacker_info.player_id,target_info.player_id,attacker_info.ship_id,target_info.ship_id,shipattack as f64);
-        }else{
-            if target.shield.get() == 0.0 {
-                let damage_done = shipattack.min( target.hull.get());
-                let overflow = shipattack - damage_done;
-                if overflow>0.0{
-                    add_stat!(_statistics,damage_dead,attacker_info.player_id,target_info.player_id,attacker_info.ship_id,target_info.ship_id,overflow as f64);
-                }
-                add_stat!(_statistics,damage_done,attacker_info.player_id,target_info.player_id,attacker_info.ship_id,target_info.ship_id,damage_done as f64);
-                target.hull.set(target.hull.get() - damage_done);
-                // check for stun!
-                    #[cfg(feature = "stun")]
-                    do_stun(target, target_info, _statistics, attacker_info, rng, &shipattack);
-
-            }else{
-                let penetration = shipattack-target.shield.get();
-                if penetration >0.0 {
-                    // Apply damage to hull
-                    let damage_done = penetration.min(target.hull.get());
-                    let overflow = penetration - damage_done;
-                    if overflow>0.0{                        
-                add_stat!(_statistics,damage_dead,attacker_info.player_id,target_info.player_id,attacker_info.ship_id,target_info.ship_id,overflow as f64);
-                    }
-                    add_stat!(_statistics,damage_done,attacker_info.player_id,target_info.player_id,attacker_info.ship_id,target_info.ship_id,damage_done as f64);
-                    add_stat!(_statistics,shield_hit,attacker_info.player_id,target_info.player_id,attacker_info.ship_id,target_info.ship_id,target.shield.get() as f64);
-                    target.shield.set(0.0);
-                    target.hull.set(target.hull.get()-damage_done);
-                    // check for stun!
-                    #[cfg(feature = "stun")]
-                    do_stun(target, target_info, _statistics, attacker_info, rng, &shipattack);
-                    
-                }else{
-                    add_stat!(_statistics,shield_hit,attacker_info.player_id,target_info.player_id,attacker_info.ship_id,target_info.ship_id,shipattack as f64);
-                    target.shield.set(target.shield.get() - attacker_info.attack);
-                }
-            }
-            if target.hull.get() == 0.0 {
-                add_stat!(_statistics,ship_destroyed,attacker_info.player_id,target_info.player_id,attacker_info.ship_id,target_info.ship_id,1);
-                    #[cfg(feature = "rfcancel")]
-                    {
-                        *_killed_ships += 1;
-                    }
-            }
-            #[cfg(feature = "explode")]
-			if target.hull.get() < target_info.explode_trigger && target.hull.get() > 0.0 {
-				if rng.random::<f32>() > target.hull.get() / target_info.hull_max {
-                    add_stat!(_statistics,explosion_damage_done,attacker_info.player_id,target_info.player_id,attacker_info.ship_id,target_info.ship_id,target.hull.get() as f64);
-                    target.hull.set( 0.0);
-                    add_stat!(_statistics,explosion_triggered,attacker_info.player_id,target_info.player_id,attacker_info.ship_id,target_info.ship_id,1);
-                    #[cfg(feature = "rfcancel")]
-                    {
-                        *_killed_ships += 1;
-                    }
-                }
-            }
-
-        }
-
-	} else {
-        add_stat!(_statistics,shield_bounced,attacker_info.player_id,target_info.player_id,attacker_info.ship_id,target_info.ship_id,shipattack as f64);
-	}
-    #[cfg(feature = "escape")]
-    escape_check(target, target_info, _statistics, attacker_info, rng);
-}
 
 #[inline(always)]
 fn choose_fast<'a, T, R: rand::Rng + ?Sized>(
