@@ -808,7 +808,7 @@ pub fn shoot_once<'a, R: rand::Rng + ?Sized>(_attacker: & Ship,attacker_info: &S
                     target_hull.min(shipattack.min(target_info.armor_value))
                 };
                 #[cfg(feature = "armor")]
-                let real_damage=0.0_f32.min(shipattack-block);
+                let real_damage=(shipattack - block).max(0.0);
                 #[cfg(not(feature = "armor"))]
                 let real_damage=shipattack;
                 let damage_done = real_damage.min( target_hull);
@@ -833,7 +833,7 @@ pub fn shoot_once<'a, R: rand::Rng + ?Sized>(_attacker: & Ship,attacker_info: &S
                         target_hull.min(penetration.min(target_info.armor_value))
                     };
                     #[cfg(feature = "armor")]
-                    let real_damage=0.0_f32.min(penetration-block);
+                    let real_damage=(penetration - block).max(0.0);
                     #[cfg(not(feature = "armor"))]
                     let real_damage=penetration;
                     let damage_done = real_damage.min(target_hull);
