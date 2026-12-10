@@ -264,6 +264,12 @@ pub struct ParseShipInfo {
     #[cfg(feature = "escape")]
     #[serde(default="default_zero", deserialize_with = "float_or_vec")]
     pub escape_threshold:Vec<f32>,
+    #[cfg(feature = "armor")]
+    #[serde(default="default_zero", deserialize_with = "float_or_vec")]
+    pub armor_value:Vec<f32>,
+    #[cfg(feature = "armor")]
+    #[serde(default="default_false_vec", deserialize_with = "bool_or_vec")]
+    pub armor_type:Vec<bool>
 }
 
 
@@ -332,6 +338,16 @@ fn get_shipinfo(ship: &ParseShipInfo,rfs: Vec<Vec<f32>>,fleet_idx: usize,map_id_
                 escape_threshold: ship.escape_threshold[0]* ship.hull,
                 #[cfg(all(feature = "escape", feature = "perround"))] 
                 round_escape_threshold: ship.escape_threshold.clone(), 
+                #[cfg(feature = "armor")]
+                armor_value:ship.armor_value[0],
+                #[cfg(feature = "armor")]
+                round_armor_value:ship.armor_value.clone(),
+                #[cfg(feature = "armor")]
+                armor_type:ship.armor_type[0],
+                #[cfg(feature = "armor")]
+                round_armor_type:ship.armor_type.clone(),
+
+
 			}
 }
 
@@ -672,7 +688,14 @@ pub fn apply_round_values(ship: &mut ShipInfo, index: usize) {
     if let Some(&v) = ship.round_escape_factor.get(index) {
         ship.escape_factor = v;
     }
-
+    #[cfg(feature = "armor")]
+    if let Some(&v) = ship.round_armor_value.get(index) {
+        ship.armor_value = v;
+    }
+    #[cfg(feature = "armor")]
+    if let Some(&v) = ship.round_armor_type.get(index) {
+        ship.armor_type = v;
+    }
     ship.shield_bounce = ship.shield_max*ship.shield_perc_bounce;
     
 }
@@ -778,11 +801,21 @@ pub fn shoot_once<'a, R: rand::Rng + ?Sized>(_attacker: & Ship,attacker_info: &S
             add_stat!(_statistics,damage_dead,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,shipattack as f64);
         }else{
             if target_shield == 0.0 {
-                let damage_done = shipattack.min( target_hull);
-                let overflow = shipattack - damage_done;
-                if overflow>0.0{
-                    add_stat!(_statistics,damage_dead,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,overflow as f64);
-                }
+                #[cfg(feature = "armor")]
+                let block = if target_info.armor_type {
+                    target_hull.min(shipattack * target_info.armor_value)
+                } else {
+                    target_hull.min(shipattack.min(target_info.armor_value))
+                };
+                #[cfg(feature = "armor")]
+                let real_damage=0.0_f32.min(shipattack-block);
+                #[cfg(not(feature = "armor"))]
+                let real_damage=shipattack;
+                let damage_done = real_damage.min( target_hull);
+                let overflow = real_damage - damage_done;
+                #[cfg(feature = "armor")]
+                add_stat!(_statistics,damage_blocked,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,block as f64);
+                add_stat!(_statistics,damage_dead,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,overflow as f64);
                 add_stat!(_statistics,damage_done,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,damage_done as f64);
                 target_hull -= damage_done;
                 // check for stun!
@@ -793,13 +826,23 @@ pub fn shoot_once<'a, R: rand::Rng + ?Sized>(_attacker: & Ship,attacker_info: &S
                 let penetration = shipattack-target_shield;
                 if penetration >0.0 {
                     // Apply damage to hull
-                    let damage_done = penetration.min(target_hull);
-                    let overflow = penetration - damage_done;
-                    if overflow>0.0{
-                        add_stat!(_statistics,damage_dead,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,overflow as f64);
-                    }
+                    #[cfg(feature = "armor")]
+                    let block = if target_info.armor_type {
+                        target_hull.min(penetration * target_info.armor_value)
+                    } else {
+                        target_hull.min(penetration.min(target_info.armor_value))
+                    };
+                    #[cfg(feature = "armor")]
+                    let real_damage=0.0_f32.min(penetration-block);
+                    #[cfg(not(feature = "armor"))]
+                    let real_damage=penetration;
+                    let damage_done = real_damage.min(target_hull);
+                    let overflow = real_damage - damage_done;
+                    #[cfg(feature = "armor")]
+                    add_stat!(_statistics,damage_blocked,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,block as f64);
+                    add_stat!(_statistics,damage_dead,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,overflow as f64);
                     add_stat!(_statistics,damage_done,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,damage_done as f64);
-                    add_stat!(_statistics,shield_hit,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,target.shield.get() as f64);
+                    add_stat!(_statistics,shield_hit,attacker_player_id,target_player_id,attacker_ship_id,target_ship_id,target_shield as f64);
                     target_shield = 0.0;
                     target_hull -= damage_done;
                     // check for stun!
@@ -850,7 +893,6 @@ pub fn shoot_once<'a, R: rand::Rng + ?Sized>(_attacker: & Ship,attacker_info: &S
     #[cfg(feature = "escape")]
     escape_check(target, target_info, _statistics, attacker_info, rng);
 
-    	// Rapidfire: continue the loop instead of recursing.
 	if attacker_info.rapidfire[target_info.ship_id] > 0.0 && do_rf
 		&& rng.random::<f32>() < attacker_info.rapidfire[target_info.ship_id] {
         #[cfg(feature = "rfcancel")]
@@ -962,6 +1004,15 @@ pub struct ShipInfo {
     pub escape_threshold: f32,
     #[cfg(all(feature = "escape", feature = "perround"))]
     pub round_escape_threshold: Vec<f32>,
+    #[cfg(feature = "armor")]
+    pub armor_value: f32,
+    #[cfg(feature = "armor")]
+    pub round_armor_value: Vec<f32>,
+    #[cfg(feature = "armor")]
+    pub armor_type: bool,
+    #[cfg(feature = "armor")]
+    pub round_armor_type: Vec<bool>,
+
 }
 #[cfg(feature = "flags_other")]
 fn get_flag_other(ship: &Ship, index: u8) -> bool {
@@ -1021,6 +1072,8 @@ pub struct Statistics {
 	pub explosion_triggered: Vec<Vec<Vec<Vec<i64>>>>,
     #[cfg(feature = "explode")]
     pub explosion_damage_done: Vec<Vec<Vec<Vec<f64>>>>,
+    #[cfg(feature = "armor")]
+    pub damage_blocked: Vec<Vec<Vec<Vec<f64>>>>,
     #[cfg(feature = "stun")]
     pub stunned_done: Vec<Vec<Vec<Vec<i64>>>>,
     #[cfg(feature = "escape")]
@@ -1046,6 +1099,8 @@ impl Statistics {
 			explosion_triggered: empty_matrix_int(),
             #[cfg(feature = "explode")]
             explosion_damage_done: empty_matrix(),
+            #[cfg(feature = "armor")]
+            damage_blocked: empty_matrix(),
             #[cfg(feature = "stun")]
             stunned_done: empty_matrix_int(),
             #[cfg(feature = "escape")]
@@ -1079,6 +1134,8 @@ fn get_stats_object(statistics:&Statistics,roundinfo:RoundstatsInternal,player_i
             stunned_done: generate_stat_block_from_vec(&statistics.stunned_done, player_index_to_id, player_index_to_id_b, map_index_to_id),
             #[cfg(feature = "rfcancel")]
             rf_stopped: generate_stat_block_from_vec_two(&statistics.rf_stopped, player_index_to_id, map_index_to_id),
+            #[cfg(feature = "armor")]
+            damage_blocked: generate_stat_block_from_vec(&statistics.damage_blocked, player_index_to_id, player_index_to_id_b, map_index_to_id),
             
         },
     };
@@ -1259,6 +1316,8 @@ pub struct GeneralStatistics {
     pub explosion_triggered: StatBlock,
     #[cfg(feature = "explode")]
     pub explosion_damage_done: StatBlock,
+    #[cfg(feature = "armor")]
+    pub damage_blocked: StatBlock,
     #[cfg(feature = "rfcancel")]
     pub rf_stopped: StatBlock2d,
 

@@ -21,7 +21,7 @@ Additional features:
 - escape: chance for ships to escape a battle if hit and brought under a certain percentage of hull. Only triggers if survives the round and is then removed.
 - shrapnel: chance for hits to do N additional hits with M damage each (they don't trigger rapidfire)
 - rfcancel: check for ships being still alive to cancel rapidfire when the enemy fleet is already dead.
-
+- armor: armor values with armor_value and armor_type - type is default false (absolute) or true (percentage 0-1) a block of the damage that is coming to the hull. (can be set per round)
 
 ## How to compile and use
 normal rust compilation, use the flags and features wanted (it doesn't make a real performance difference)

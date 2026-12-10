@@ -13,7 +13,7 @@ lto = true
 codegen-units = 1
 panic = "unwind"
 [features]
-all=["explode","bigshield","shrapnel","perround","stun","escape","rfcancel"]
+all=["explode","bigshield","shrapnel","perround","stun","escape","rfcancel","armor"]
 default = ["all","server","crossbeam"]
 server=["axum","tokio","tower-http"]
 reference = ["explode"]
@@ -26,6 +26,7 @@ shrapnel = []
 perround = []
 flags_self=[]
 flags_other=[]
+armor=[]
 wasm = ["all","wasm-bindgen","getrandom"]
 [dependencies]
 rand = "0.10.0"
