@@ -521,19 +521,20 @@ fn execute_fight(rounds:usize,fleet_a:  &mut Vec<Ship>,fleet_b: &mut Vec<Ship>,s
         if fleet_a.len()==0 || fleet_b.len()==0{
             break;
         }
-        #[cfg(feature = "perround")]
-        for ship_info in ship_a_infos.iter_mut() {
-             apply_round_values(ship_info, _r);
-        }
-        #[cfg(feature = "perround")]
-        for ship_info in ship_b_infos.iter_mut() {
-             apply_round_values(ship_info, _r);
-        }
+
         let mut statistics_a = Statistics::new(player_amt_a,player_amt_b,map_id_to_index.len());
         let mut statistics_b = Statistics::new(player_amt_b,player_amt_a,map_id_to_index.len());
         multishoot( &fleet_a,   &fleet_b, &mut statistics_a, &mut statistics_b,ship_a_infos,ship_b_infos);
         let mut round_stats_player_a=RoundstatsInternal::new(player_amt_a,map_id_to_index.len());
         let mut round_stats_player_b=RoundstatsInternal::new(player_amt_b,map_id_to_index.len());
+        #[cfg(feature = "perround")]
+        for ship_info in ship_a_infos.iter_mut() {
+             apply_round_values(ship_info, _r+1);
+        }
+        #[cfg(feature = "perround")]
+        for ship_info in ship_b_infos.iter_mut() {
+             apply_round_values(ship_info, _r+1);
+        }
         process_ships_after_round( fleet_a, &mut round_stats_player_a, ship_a_infos);
         process_ships_after_round( fleet_b, &mut  round_stats_player_b, ship_b_infos);
         roundstat_attacker.push(round_stats_player_a);
